@@ -12,6 +12,7 @@ service management, and server hardening.
 |---|---|---|
 | Portfolio | https://teodorstoyanov.dev | Personal portfolio site (static, nginx container) |
 | Typetest | https://typetest.teodorstoyanov.dev | Minimal typing test (static, nginx container) |
+| Tic-Tac-Toe | https://tictactoe.teodorstoyanov.dev | Tic-tac-toe against a minimax AI (Flask container) |
 | Homepage | https://home.teodorstoyanov.dev | Dashboard / service homepage |
 | Beszel | https://dash.teodorstoyanov.dev | CPU / RAM / disk / Docker container monitoring |
 | It-toolkit | https://tools.teodorstoyanov.dev | Useful IT tools |
@@ -25,11 +26,11 @@ redirects to the root domain.
 
 - Certbot runs in standalone mode, which needs port 80, and the Nginx container holds it, so automatic renewals will fail. Add pre/post renewal hooks that stop and start Nginx.
 - The Beszel agent TOKEN is committed in beszel/docker-compose.yml. Rotate it and move it to an untracked .env file.
-- tictactoe-web container is up on 127.0.0.1:5000 but the app itself isn't working correctly. Planned for a proper redesign/relaunch rather than a quick fix.
+- The Nginx server blocks for tictactoe.teodorstoyanov.dev and flappy.cspp.ie live on the server but aren't in `nginx/conf.d/` here yet, so this repo doesn't fully match the box.
 
 ## Architecture
 
-Internet reaches the box through the UFW firewall, which only allows ports 80, 443 and 22. Everything that passes through 80/443 hits Nginx, which reverse-proxies by subdomain to the right container: Beszel on port 8090, Homepage on port 3000, it-tools on 8091, Portfolio on 8092 and Typetest on 8093. tictactoe-web sits on port 5000, bound to localhost only, and isn't currently working.
+Internet reaches the box through the UFW firewall, which only allows ports 80, 443 and 22. Everything that passes through 80/443 hits Nginx, which reverse-proxies by subdomain to the right container: Beszel on port 8090, Homepage on port 3000, it-tools on 8091, Portfolio on 8092, Typetest on 8093 and Tic-Tac-Toe on 5000.
 
 ## Stack
 
@@ -66,6 +67,39 @@ Nginx container but not from the internet. To redeploy after a change:
 ### Typetest
 Static typing test from github.com/TeodorStS/typetest, same pattern as Portfolio
 (`172.17.0.1:8093`). Best scores are kept in the visitor's browser (localStorage).
+To redeploy after a change:
+
+    cd typetest && docker compose build --no-cache && docker compose up -d
+
+`--no-cache` matters for both static sites: Docker caches builds from a Git URL,
+so without it the rebuild can quietly serve the old version.
+
+### Tic-Tac-Toe
+Flask API plus a JavaScript frontend from github.com/TeodorStS/TIc-Tac-Toe. Unlike
+the static sites it isn't defined in this repo: it runs from a clone of its own repo
+on the server, using that repo's `docker-compose.yml` (published on `172.17.0.1:5000`).
+To redeploy after a change, in that clone:
+
+    git pull && docker compose up -d --build
+
+### Flappy Bird (jumpflip)
+The CS++ recruitment game from github.com/TeodorStS/jumpflip: Node, Express and
+SQLite. It also runs from its own clone with its own `docker-compose.yml`; the
+nip.io address proxies to `172.17.0.1:3005`. Scores live in the named volume
+`cspp-flappy-data`, so rebuilds leave them alone (never `docker compose down -v`).
+The `/dev` password is edited into `docker-compose.yml` on the server only, so
+set it aside while pulling:
+
+    docker compose exec flappy npm run backup
+    git stash && git pull && git stash pop
+    docker compose up -d --build
+
+Full instructions are in the jumpflip repo's DEPLOYING.md.
+
+### Finding a service's folder
+If you're not sure where a container was started from:
+
+    docker inspect <container> --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'
 
 ## Security Incident: Secrets Committed to Git History
 
@@ -148,18 +182,19 @@ access to that port instead.
 - Cleaned up dead/unused services: Grafana, Prometheus, cAdvisor, Pingvin, Homer, Memos, Portainer, Uptime Kuma and Gitea all removed
 - Beszel set up for system and Docker monitoring
 - Portfolio and Typetest hosted as containers behind Nginx with Let's Encrypt certs
-- Real domain (teodorstoyanov.dev) registered; Portfolio, Typetest, Homepage, Beszel and It-toolkit moved onto it
+- Real domain (teodorstoyanov.dev) registered; Portfolio, Typetest, Homepage, Beszel, It-toolkit and Tic-Tac-Toe moved onto it
+- Tic-Tac-Toe relaunched as a working Flask container; retired its old Fly.io deployment
 - Homepage set up as the dashboard
 - Purged accidentally-committed Vaultwarden data and keys from git history, and rotated affected credentials
 - Removed Vaultwarden (unused) to reduce the attack surface
 
 ### Next Steps
-- Fix or redesign tictactoe-web
+- Add the tictactoe.teodorstoyanov.dev and flappy.cspp.ie Nginx configs to this repo
 - Decide on a Gitea replacement or rework
 - Decide on a Memos replacement
 - Decide on an Uptime Kuma replacement
 - Decide on a Portainer replacement
-- Move Tic-Tac-Toe to the new domain, then retire the old nip.io addresses
+- Retire the old nip.io addresses
 - Fix certificate auto-renewal (standalone mode vs the Nginx container on port 80)
 
 ## What I Learned
